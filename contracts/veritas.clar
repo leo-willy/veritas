@@ -363,3 +363,4 @@
     ;; Distribute rewards to token owner
     (as-contract (stx-transfer? rewards (as-contract tx-sender) (get owner token)))
   )
+)
