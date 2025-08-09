@@ -312,3 +312,54 @@
 (define-read-only (get-listing (token-id uint))
   (map-get? token-listings { token-id: token-id })
 )
+
+;; Returns fractional ownership data for specific token-owner pair
+(define-read-only (get-fractional-shares
+    (token-id uint)
+    (owner principal)
+  )
+  (map-get? fractional-ownership {
+    token-id: token-id,
+    owner: owner,
+  })
+)
+
+;; Accesses current staking reward status
+(define-read-only (get-staking-rewards (token-id uint))
+  (map-get? staking-rewards { token-id: token-id })
+)
+
+;; YIELD CALCULATION ENGINE
+
+;; Calculates total accumulated rewards for staked asset
+(define-read-only (calculate-rewards (token-id uint))
+  (let (
+      (token (unwrap! (get-token-info token-id) err-invalid-token))
+      (rewards (unwrap! (get-staking-rewards token-id) err-not-staked))
+      (blocks-staked (- stacks-block-height (get stake-timestamp token)))
+      (yield-per-block (/ (var-get yield-rate) u52560)) ;; Annual rate conversion
+      (new-rewards (* blocks-staked yield-per-block))
+    )
+    (ok (+ (get accumulated-yield rewards) new-rewards))
+  )
+)
+
+;; REWARD DISTRIBUTION MECHANISM
+
+;; Processes and distributes accumulated staking rewards
+(define-private (claim-staking-rewards (token-id uint))
+  (let (
+      (rewards (unwrap! (calculate-rewards token-id) err-not-staked))
+      (token (unwrap! (get-token-info token-id) err-invalid-token))
+    )
+    (asserts! (get is-staked token) err-not-staked)
+
+    ;; Reset reward accumulator
+    (map-set staking-rewards { token-id: token-id } {
+      accumulated-yield: u0,
+      last-claim: stacks-block-height,
+    })
+
+    ;; Distribute rewards to token owner
+    (as-contract (stx-transfer? rewards (as-contract tx-sender) (get owner token)))
+  )
